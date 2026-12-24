@@ -48,6 +48,7 @@ class VentanaPrincipal(tk.Tk):
         self.geometry('1300x900')
         self.minsize(1080, 700)
         self._construir_interfaz()
+        self.contenedor.pack(fill=tk.BOTH, expand=True)
 
     def _construir_interfaz(self):
         """Crea todo el contenido dentro de un único Frame, para poder reemplazarlo al cambiar de tema."""
