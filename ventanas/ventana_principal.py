@@ -1,6 +1,6 @@
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-from ui.estilo import C, TEMA_OSCURO
+from ui.estilo import C, TEMA_OSCURO, aplicar_tema_matplotlib
 from ui.componentes import crear_slider, crear_area_scrollable
 from ui import reporte
 from core.estado_global import EstadoGlobal, N_MIN, N_MAX
@@ -39,27 +39,30 @@ DESCRIPCIONES_TEMA = {clave: cls.DESCRIPCION for clave, cls in CLASES_TEMA.items
 
 
 class VentanaPrincipal(tk.Tk):
-    def __init__(self, estado=None, simulacion_previa=False):
+    def __init__(self):
         super().__init__()
-        self.estado = estado or EstadoGlobal()
-        self.tema_nuevo = None
+        self.estado = EstadoGlobal()
         self.base_datos = BaseDatos()
         self.ventana_historial = None
+        self.title('🦠 PandemiaSimulador — COVID-19 en el DMQ')
+        self.geometry('1300x900')
+        self.minsize(1080, 700)
+        self._construir_interfaz()
+
+    def _construir_interfaz(self):
+        """Crea todo el contenido dentro de un único Frame, para poder reemplazarlo al cambiar de tema."""
         self.panel_actual = None
         self.clave_actual = None
         self.simulacion_aplicada = False
         self.botones_metodo = {}
         self.sliders_maestros = {}
 
-        self.title('🦠 PandemiaSimulador — COVID-19 en el DMQ')
-        self.geometry('1300x900')
-        self.minsize(1080, 700)
         self.configure(bg=C['bg'])
-
         self._configurar_estilo_ttk()
+        self.contenedor = tk.Frame(self, bg=C['bg'])
         self._construir_cabecera()
 
-        self.notebook = ttk.Notebook(self, style='Pandemia.TNotebook')
+        self.notebook = ttk.Notebook(self.contenedor, style='Pandemia.TNotebook')
         self.notebook.pack(fill=tk.BOTH, expand=True, padx=16, pady=(4, 16))
 
         self.tab_guia = tk.Frame(self.notebook, bg=C['bg'])
@@ -72,11 +75,60 @@ class VentanaPrincipal(tk.Tk):
         self._construir_simulacion(self.tab_simulacion)
 
         self.actualizar_todo()
-        self.notebook.bind('<<NotebookTabChanged>>', lambda e: self.after(80, self.vista_previa.refrescar))
-        self.after(250, self.vista_previa.actualizar)
-        if simulacion_previa:
-            self.aplicar_simulacion()
-            self.notebook.select(self.tab_simulacion)
+        self.notebook.bind('<<NotebookTabChanged>>', lambda e: self.after_idle(self.vista_previa.refrescar))
+
+    def cambiar_tema(self):
+        """Redibuja la interfaz en la misma ventana, conservando lo que el usuario tenía abierto."""
+        nuevo = 'claro' if self._tema_es_oscuro() else 'oscuro'
+        try:
+            guardar_tema(nuevo)
+        except OSError as error:
+            messagebox.showwarning('Tema', f'El tema cambiará, pero no se pudo recordar:\n{error}')
+
+        pestana = self.notebook.index('current')
+        desplazamiento = self.lienzo_simulacion.yview()[0]
+        clave = self.clave_actual
+        aplicada = self.simulacion_aplicada
+        controles = [s.get() for s in self._sliders(self.panel_actual)] if self.panel_actual else []
+        historial_abierto = self.ventana_historial is not None and self.ventana_historial.winfo_exists()
+
+        self.config(cursor='watch')
+        self.update_idletasks()
+        if historial_abierto:
+            self.ventana_historial.destroy()
+        if self.panel_actual is not None:
+            self.panel_actual.cerrar()
+        anterior = self.contenedor
+
+        aplicar_tema_matplotlib(nuevo)
+        self._construir_interfaz()          # el contenido anterior sigue visible mientras tanto
+        if aplicada:
+            self._mostrar_resultados()
+        if clave:
+            self.abrir_tema(clave)
+            for slider, valor in zip(self._sliders(self.panel_actual), controles):
+                slider.set(valor)
+
+        anterior.destroy()
+        self.contenedor.pack(fill=tk.BOTH, expand=True)
+        self.notebook.select(pestana)
+        self.update_idletasks()
+        self.lienzo_simulacion.yview_moveto(desplazamiento)
+        self.config(cursor='')
+        if historial_abierto:
+            self.abrir_historial()
+
+    @classmethod
+    def _sliders(cls, widget):
+        """Todos los deslizadores que hay dentro de un widget, en orden de creación."""
+        for hijo in widget.winfo_children():
+            if isinstance(hijo, tk.Scale):
+                yield hijo
+            yield from cls._sliders(hijo)
+
+    @staticmethod
+    def _tema_es_oscuro():
+        return C['bg'] == TEMA_OSCURO['bg']
 
     def _configurar_estilo_ttk(self):
         estilo = ttk.Style(self)
@@ -92,29 +144,17 @@ class VentanaPrincipal(tk.Tk):
 
     def _construir_cabecera(self):
         texto = '☀️  Tema claro' if self._tema_es_oscuro() else '🌙  Tema oscuro'
-        tk.Button(self, text=texto, bg=C['fondo_f'], fg=C['txt'], font=('Consolas', 9, 'bold'),
+        tk.Button(self.contenedor, text=texto, bg=C['fondo_f'], fg=C['txt'], font=('Consolas', 9, 'bold'),
                   relief=tk.FLAT, bd=0, padx=12, pady=6, cursor='hand2',
                   command=self.cambiar_tema).pack(anchor='e', padx=16, pady=(8, 0))
-        tk.Label(self, text='🦠 PANDEMIA SIMULADOR — COVID-19 EN EL DISTRITO METROPOLITANO DE QUITO',
+        tk.Label(self.contenedor, text='🦠 PANDEMIA SIMULADOR — COVID-19 EN EL DISTRITO METROPOLITANO DE QUITO',
                  bg=C['bg'], fg=C['txt'], font=('Consolas', 16, 'bold')).pack(pady=(0, 2))
-        tk.Label(self, text='Modelo SIR + Métodos Numéricos, calibrado con datos reales del DMQ (análisis mensual)',
+        tk.Label(self.contenedor, text='Modelo SIR + Métodos Numéricos, calibrado con datos reales del DMQ (análisis mensual)',
                  bg=C['bg'], fg=C['txt2'], font=('Consolas', 10)).pack(pady=(0, 6))
-
-    def cambiar_tema(self):
-        nuevo = 'claro' if self._tema_es_oscuro() else 'oscuro'
-        try:
-            guardar_tema(nuevo)
-        except OSError as error:
-            messagebox.showwarning('Tema', f'El tema cambiará, pero no se pudo recordar:\n{error}')
-        self.tema_nuevo = nuevo
-        self.destroy()
-
-    @staticmethod
-    def _tema_es_oscuro():
-        return C['bg'] == TEMA_OSCURO['bg']
 
     def _construir_simulacion(self, contenedor):
         interior = crear_area_scrollable(contenedor)
+        self.lienzo_simulacion = interior.master
         self._construir_controles_maestros(interior)
         self._construir_botones_accion(interior)
         self._construir_vista_previa(interior)
@@ -240,11 +280,14 @@ class VentanaPrincipal(tk.Tk):
                 self.ventana_historial.refrescar()
         except Exception as e:
             messagebox.showwarning('Historial', f'La simulación se calculó, pero no se pudo guardar en la base de datos:\n{e}')
+        self._mostrar_resultados()
+        self.vista_previa.refrescar()
+
+    def _mostrar_resultados(self):
         if not self.simulacion_aplicada:
             self.frame_selector.pack(fill=tk.X, padx=4, pady=6, before=self.frame_resultado)
             self.simulacion_aplicada = True
         self.btn_reporte_completo.config(state=tk.NORMAL, bg=C['acento'], fg=C['sobre_color'])
-        self.vista_previa.refrescar()
 
     def reiniciar_todo(self):
         if self.panel_actual is not None:
@@ -306,6 +349,7 @@ class VentanaPrincipal(tk.Tk):
                 panel.pack(fill=tk.BOTH, expand=True)
                 if self.panel_actual is not None and clave == self.clave_actual:
                     panel.controles.update(self.panel_actual.controles)
+                    panel.actualizar()      # que el análisis use los mismos controles que la gráfica
                 paneles.append(panel)
                 modulos.append((clave, panel))
             ventana_oculta.update_idletasks()

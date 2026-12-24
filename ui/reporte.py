@@ -205,6 +205,15 @@ class Maquetador:
         self.ax.plot([self.m, self.W - self.m], [self.y, self.y], color=LINEA, lw=0.8)
         self.y += 0.10
 
+    def formula(self, latex, uso, tam=13):
+        """Fórmula centrada en notación matemática y, debajo, para qué se usa."""
+        self.asegurar(0.95)
+        self.ax.text(self.W / 2, self.y + 0.26, f'${latex}$', fontsize=tam, ha='center', va='center',
+                     color=NEGRO)
+        self.y += 0.56
+        self.parrafo([('Para qué se usa: ', 'bold', 'italic'), (limpiar(uso), 'normal', 'italic')],
+                     tam=9.8, color=GRIS, justificar=False, despues=0.08)
+
     def subtitulo(self, texto, tam=11):
         lh = tam * 1.3 / 72.0
         self.asegurar(lh + 0.45)
@@ -354,14 +363,11 @@ def paginas_resumen(modulo, estado, cabecera, numero_seccion=None, con_fuente=Tr
         mq.tabla(cab, [[limpiar(str(c)) for c in f] for f in datos], anchos=ancho,
                  alin=['l', 'c', 'l'][:len(cab)])
 
-    titulo_t, formulas, explicacion = modulo.teoria()
+    titulo_t, _, explicacion = modulo.teoria()
     mq.seccion('3. Fundamento teórico y fórmulas')
     mq.parrafo([(limpiar(titulo_t) + '.', 'bold', 'normal')], tam=10.3, justificar=False, despues=0.08)
-    filas_f = []
-    for f in formulas:
-        partes = re.split(r'\s{2,}', f.strip(), maxsplit=1)
-        filas_f.append([limpiar(partes[0]), limpiar(partes[1].strip('() ')) if len(partes) > 1 else ''])
-    mq.tabla(['Expresión', 'Significado'], filas_f, anchos=[0.52, 0.48], alin=['l', 'l'], tam=9.6)
+    for latex, uso in modulo.formulas_latex():
+        mq.formula(latex, uso)
     for enc, texto in partir_explicacion(explicacion):
         if enc:
             mq.subtitulo(enc, tam=10.5)

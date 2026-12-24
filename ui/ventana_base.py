@@ -1,14 +1,12 @@
 import tkinter as tk
 from tkinter import filedialog, messagebox
 from matplotlib.figure import Figure
-from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 from ui.estilo import C, tema_claro
 from ui.componentes import crear_panel_teoria
+from ui.bloques import ListaGraficas
+from ui.formulas import FORMULAS
 from ui import reporte
-
-
-class BarraHerramientas(NavigationToolbar2Tk):
-    toolitems = [t for t in NavigationToolbar2Tk.toolitems if t[0] not in ('Save', 'Subplots')]
 
 
 # [izquierda, abajo, ancho, alto] en fracciones de la figura
@@ -48,15 +46,8 @@ class ModuloReporte:
         """Lista de dicts: {'n': '1', 'titulo': ..., 'texto': ..., 'conclusion': ...}"""
         return []
 
-    def interpretar_resultados(self):
-        """Texto del analisis para mostrar en pantalla."""
-        items = self.analisis()
-        if not items:
-            return ''
-        bloques = []
-        for it in items:
-            bloques.append(f"🔵 GRÁFICA {it['n']} ({it['titulo']}): {it['texto']}\n→ Conclusión: {it['conclusion']}")
-        return '\n\n'.join(bloques)
+    def formulas_latex(self):
+        return FORMULAS.get(self.CLAVE, ())
 
     def dibujar_grafica_en(self, figura, numero):
         """Dibuja solo la gráfica `numero` (desde 1) ocupando toda la figura, sin tocar la de pantalla."""
@@ -92,21 +83,14 @@ class PanelTema(tk.Frame, ModuloReporte):
         self._construir_barra_superior()
         self._construir_panel_teoria()
 
-        frame_fig = tk.Frame(self, bg=C['bg'])
-        frame_fig.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
+        # Figura fuera de pantalla: calcula los resultados que luego usan las gráficas y el análisis.
         self.fig = Figure(figsize=(12, 6.9), dpi=100, facecolor=C['bg'])
-        self.canvas = FigureCanvasTkAgg(self.fig, master=frame_fig)
-        self.canvas.get_tk_widget().pack(side=tk.TOP, fill=tk.BOTH, expand=True)
-        barra_zoom = BarraHerramientas(self.canvas, frame_fig)
-        barra_zoom.config(bg=C['panel'])
-        barra_zoom.update()
+        FigureCanvasAgg(self.fig)
 
         self.frame_controles = tk.Frame(self, bg=C['panel'])
         self.frame_controles.pack(side=tk.TOP, fill=tk.X)
-
-        self.lbl_interpretacion = tk.Label(self, bg=C['fondo_f'], fg=C['txt'], font=('Consolas', 9),
-                                            justify=tk.LEFT, anchor='w', wraplength=950)
-        self.lbl_interpretacion.pack(side=tk.TOP, fill=tk.X, padx=12, pady=(10, 18))
+        self.lista_graficas = ListaGraficas(self, self)
+        self.lista_graficas.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
 
         self.ejes = self.crear_ejes()
         self.construir_controles()
@@ -127,8 +111,8 @@ class PanelTema(tk.Frame, ModuloReporte):
         tk.Frame(barra, bg=C['border'], height=2).pack(fill=tk.X)
 
     def _construir_panel_teoria(self):
-        titulo, formulas, explicacion = self.teoria()
-        panel = crear_panel_teoria(self, titulo, formulas, explicacion, wraplength=950)
+        titulo, _, explicacion = self.teoria()
+        panel = crear_panel_teoria(self, titulo, self.formulas_latex(), explicacion, wraplength=950)
         panel.pack(side=tk.TOP, fill=tk.X, padx=12, pady=10)
 
     def cerrar(self):
@@ -140,11 +124,10 @@ class PanelTema(tk.Frame, ModuloReporte):
         pass
 
     def actualizar(self, *_):
+        self.fig.clear()
+        self.ejes = self.crear_ejes()
         self.dibujar()
-        self.canvas.draw_idle()
-        texto = self.interpretar_resultados()
-        self.lbl_interpretacion.config(
-            text=('🔎 ANÁLISIS DE CADA GRÁFICA DE ESTE RESULTADO\n\n' + texto) if texto else '')
+        self.lista_graficas.actualizar()
 
     def guardar_reporte(self):
         nombre_defecto = self.TITULO.replace(' ', '_').replace('/', '-')

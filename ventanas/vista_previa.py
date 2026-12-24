@@ -1,9 +1,11 @@
+import logging
 import tkinter as tk
 import numpy as np
 import matplotlib.gridspec as gridspec
 from matplotlib.figure import Figure
-from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 from ui.ventana_base import ModuloReporte
+from ui.bloques import ListaGraficas
 from ui.estilo import C, estilo_ax, badge_figura, con_numero, num_corto, tabla_ax, dar_espacio, leyenda, anotar
 from core.estado_global import MESES
 from core.metodos_numericos import rk4_sir
@@ -24,18 +26,13 @@ class VistaPrevia(ModuloReporte):
         self._resumen = {}
         self.controles = {}
         self.fig = Figure(figsize=(12, 3.9), dpi=100, facecolor=C['bg'])
-        self.canvas = FigureCanvasTkAgg(self.fig, master=parent)
-        self.widget = self.canvas.get_tk_widget()
-        self.widget.config(height=390, bg=C['bg'], highlightthickness=0)
-        self.widget.pack(side=tk.TOP, fill=tk.X, expand=False, padx=6, pady=(6, 2))
+        FigureCanvasAgg(self.fig)       # fuera de pantalla: solo calcula los resultados
 
         self.lbl_estado = tk.Label(parent, text='', bg=C['panel'], fg=C['txt'], font=('Consolas', 11, 'bold'))
         self.lbl_estado.pack(side=tk.TOP, fill=tk.X, pady=(2, 4))
 
-        self.lbl_analisis = tk.Label(parent, bg=C['fondo_f'], fg=C['txt'], font=('Consolas', 9),
-                                     justify=tk.LEFT, anchor='w', wraplength=1100)
-        self.lbl_analisis.pack(side=tk.TOP, fill=tk.X, padx=8, pady=(4, 10))
-        parent.bind('<Configure>', lambda e: self.lbl_analisis.config(wraplength=max(400, e.width - 40)))
+        self.lista_graficas = ListaGraficas(parent, self)
+        self.lista_graficas.pack(side=tk.TOP, fill=tk.X, pady=(0, 6))
 
         self.ejes = self.crear_ejes()
 
@@ -146,16 +143,17 @@ class VistaPrevia(ModuloReporte):
 
     # ------------------------------------------------------------ pantalla
     def actualizar(self):
+        self.fig.clear()
+        self.ejes = self.crear_ejes()
         self.dibujar()
-        self.canvas.draw()
         R0 = self.estado.R0
         self.lbl_estado.config(
             text=f'R0 = {R0:.2f}   {"⚠ EPIDEMIA (R0 > 1)" if R0 > 1 else "✓ CONTROLADO (R0 < 1)"}',
             fg=(C['I'] if R0 > 1 else C['R']))
-        self.lbl_analisis.config(text='🔎 ANÁLISIS DE LA VISTA PREVIA\n\n' + self.interpretar_resultados())
+        self.lista_graficas.actualizar()
 
     def refrescar(self):
         try:
-            self.canvas.draw()
-        except tk.TclError:
-            pass
+            self.lista_graficas.redibujar()
+        except tk.TclError as error:        # la ventana ya se está cerrando
+            logging.debug('No se pudo redibujar la vista previa: %s', error)

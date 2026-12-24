@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk
 from ui.estilo import C
+from ui.formulas import formula_tk
 
 
 def crear_slider(parent, etiqueta, minimo, maximo, valor_inicial, resolucion, comando, color=None, descripcion=None):
@@ -20,6 +21,24 @@ def crear_slider(parent, etiqueta, minimo, maximo, valor_inicial, resolucion, co
     return var, esc
 
 
+def _crear_tabla_formulas(parent, formulas, wraplength):
+    """Cada fórmula como imagen matemática, con su uso al lado. formulas: (latex, uso)."""
+    marco = tk.Frame(parent, bg=C['panel'])
+    marco.pack(fill=tk.X, pady=(0, 10))
+    marco.grid_columnconfigure(1, weight=1)
+    tk.Label(marco, text='🧮 CON ESTE MÉTODO USAMOS ESTAS FÓRMULAS', bg=C['panel'], fg=C['txt2'],
+             font=('Consolas', 9, 'bold'), anchor='w').grid(row=0, column=0, columnspan=2, sticky='w',
+                                                           padx=12, pady=(8, 4))
+    marco.imagenes = []                     # Tkinter pierde la imagen si no se guarda la referencia
+    for fila, (latex, uso) in enumerate(formulas, start=1):
+        imagen = formula_tk(latex, color=C['txt'])
+        marco.imagenes.append(imagen)
+        tk.Label(marco, image=imagen, bg=C['panel']).grid(row=fila, column=0, sticky='w', padx=12, pady=6)
+        tk.Label(marco, text=f'→ {uso}', bg=C['panel'], fg=C['txt2'], font=('Consolas', 10),
+                 wraplength=max(wraplength - 600, 260), justify=tk.LEFT).grid(row=fila, column=1,
+                                                                              sticky='w', padx=(18, 12))
+
+
 def crear_panel_teoria(parent, titulo, formulas, explicacion, wraplength=1250):
     contenedor = tk.Frame(parent, bg=C['fondo_f'], highlightbackground=C['acento'], highlightthickness=1)
 
@@ -32,14 +51,7 @@ def crear_panel_teoria(parent, titulo, formulas, explicacion, wraplength=1250):
     cuerpo = tk.Frame(contenedor, bg=C['fondo_f'])
     cuerpo.pack(fill=tk.X, padx=16, pady=(0, 12))
 
-    marco_formulas = tk.Frame(cuerpo, bg=C['panel'])
-    marco_formulas.pack(fill=tk.X, pady=(0, 8))
-    tk.Label(marco_formulas, text='FÓRMULAS UTILIZADAS PARA GENERAR ESTOS DATOS', bg=C['panel'], fg=C['txt2'],
-              font=('Consolas', 7, 'bold'), anchor='w').pack(fill=tk.X, padx=10, pady=(6, 0))
-    for f in formulas:
-        tk.Label(marco_formulas, text=f'   {f}', bg=C['panel'], fg=C['nodo'],
-                 font=('Consolas', 10, 'bold'), anchor='w', justify=tk.LEFT).pack(fill=tk.X, padx=8, pady=2)
-    tk.Frame(marco_formulas, bg=C['panel'], height=4).pack()
+    _crear_tabla_formulas(cuerpo, formulas, wraplength)
 
     tk.Label(cuerpo, text=explicacion, bg=C['fondo_f'], fg=C['txt'], font=('Consolas', 9),
              wraplength=wraplength, justify=tk.LEFT, anchor='w').pack(fill=tk.X)
@@ -71,4 +83,16 @@ def crear_area_scrollable(contenedor):
     lienzo.configure(yscrollcommand=barra.set)
     lienzo.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
     barra.pack(side=tk.RIGHT, fill=tk.Y)
+    _activar_rueda(lienzo)
     return interior
+
+
+def _activar_rueda(lienzo):
+    def desplazar(evento):
+        sube = evento.num == 4 or evento.delta > 0
+        lienzo.yview_scroll(-3 if sube else 3, 'units')
+
+    eventos = ('<MouseWheel>', '<Button-4>', '<Button-5>')      # Windows/macOS y Linux
+    lienzo.bind('<Enter>', lambda e: [lienzo.bind_all(nombre, desplazar) for nombre in eventos])
+    lienzo.bind('<Leave>', lambda e: [lienzo.unbind_all(nombre) for nombre in eventos])
+    lienzo.configure(yscrollincrement=20)
