@@ -43,11 +43,11 @@ class VentanaHistorial(tk.Toplevel):
                      rowheight=26, font=('Consolas', 9), borderwidth=0)
         st.configure('Hist.Treeview.Heading', background=C['cab'], foreground=C['txt'],
                      font=('Consolas', 9, 'bold'), relief='flat')
-        st.map('Hist.Treeview', background=[('selected', C['acento'])], foreground=[('selected', '#0D1117')])
+        st.map('Hist.Treeview', background=[('selected', C['acento'])], foreground=[('selected', C['sobre_color'])])
 
     def _boton(self, padre, texto, comando, color=None):
         return tk.Button(padre, text=texto, command=comando, bg=color or C['fondo_f'],
-                         fg=C['txt'] if not color else '#0D1117', font=('Consolas', 10, 'bold'),
+                         fg=C['txt'] if not color else C['sobre_color'], font=('Consolas', 10, 'bold'),
                          relief=tk.FLAT, bd=0, padx=14, pady=8, cursor='hand2')
 
     def _tabla(self, padre, columnas):
@@ -57,8 +57,8 @@ class VentanaHistorial(tk.Toplevel):
         for clave, titulo, ancho in columnas:
             tabla.heading(clave, text=titulo)
             tabla.column(clave, width=ancho, anchor='center')
-        tabla.tag_configure('EPIDEMIA', foreground='#FF7B72')
-        tabla.tag_configure('CONTROLADO', foreground='#3FB950')
+        tabla.tag_configure('EPIDEMIA', foreground=C['I'])
+        tabla.tag_configure('CONTROLADO', foreground=C['R'])
         barra = ttk.Scrollbar(marco, orient=tk.VERTICAL, command=tabla.yview)
         tabla.configure(yscrollcommand=barra.set)
         tabla.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)

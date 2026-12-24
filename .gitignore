@@ -14,3 +14,6 @@ pandemia.db
 # Archivos generados por el programa
 *.xlsx
 *.csv
+
+# Preferencias locales
+preferencias.json

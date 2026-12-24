@@ -11,6 +11,19 @@ class BarraHerramientas(NavigationToolbar2Tk):
     toolitems = [t for t in NavigationToolbar2Tk.toolitems if t[0] not in ('Save', 'Subplots')]
 
 
+# [izquierda, abajo, ancho, alto] en fracciones de la figura
+AREA_GRAFICA = [0.09, 0.13, 0.82, 0.76]
+
+
+def agrupar_ejes(ejes):
+    """Agrupa los ejes que comparten posición (un eje y su gemelo), en orden de creación."""
+    grupos = {}
+    for eje in ejes:
+        posicion = tuple(round(v, 4) for v in eje.get_position().bounds)
+        grupos.setdefault(posicion, []).append(eje)
+    return list(grupos.values())
+
+
 class ModuloReporte:
     """Comportamiento comun de todo resultado que se puede dibujar en pantalla y exportar a PDF.
     Las subclases definen teoria(), crear_ejes(), dibujar() y analisis()."""
@@ -45,16 +58,26 @@ class ModuloReporte:
             bloques.append(f"🔵 GRÁFICA {it['n']} ({it['titulo']}): {it['texto']}\n→ Conclusión: {it['conclusion']}")
         return '\n\n'.join(bloques)
 
-    def dibujar_en(self, figura):
-        """Redibuja este resultado en otra figura (p. ej. la hoja del PDF) sin tocar la de pantalla."""
-        fig_ant, ejes_ant, resumen_ant = self.fig, self.ejes, dict(getattr(self, '_resumen', {}))
+    def dibujar_grafica_en(self, figura, numero):
+        """Dibuja solo la gráfica `numero` (desde 1) ocupando toda la figura, sin tocar la de pantalla."""
+        fig_ant, ejes_ant = self.fig, self.ejes
+        resumen_ant, datos_ant = dict(getattr(self, '_resumen', {})), self.datos_resumen
         try:
             self.fig = figura
             self.ejes = self.crear_ejes()
+            grupos = agrupar_ejes(figura.axes)
+            if not 1 <= numero <= len(grupos):
+                raise ValueError(f'{self.TITULO} no tiene la gráfica {numero}')
+            elegidos = grupos[numero - 1]
+            for eje in elegidos:
+                eje.set_position(AREA_GRAFICA)
             self.dibujar()
+            for eje in list(figura.axes):
+                if eje not in elegidos:
+                    figura.delaxes(eje)
         finally:
             self.fig, self.ejes = fig_ant, ejes_ant
-            self._resumen = resumen_ant
+            self._resumen, self.datos_resumen = resumen_ant, datos_ant
         return figura
 
 
@@ -97,8 +120,8 @@ class PanelTema(tk.Frame, ModuloReporte):
         fila.pack(fill=tk.X, padx=12, pady=10)
         tk.Label(fila, text=f'{self.ICONO}  {self.TITULO}', bg=C['fondo_f'], fg=C['txt'],
                  font=('Consolas', 13, 'bold')).pack(side=tk.LEFT)
-        tk.Button(fila, text=f'💾  Guardar reporte de {self.TITULO}', bg=C['acento'], fg='#0D1117',
-                  activebackground='#58A6FF', activeforeground='#0D1117',
+        tk.Button(fila, text=f'💾  Guardar reporte de {self.TITULO}', bg=C['acento'], fg=C['sobre_color'],
+                  activebackground=C['S'], activeforeground=C['sobre_color'],
                   font=('Consolas', 10, 'bold'), relief=tk.FLAT, bd=0, padx=16, pady=8,
                   cursor='hand2', command=self.guardar_reporte).pack(side=tk.RIGHT)
         tk.Frame(barra, bg=C['border'], height=2).pack(fill=tk.X)

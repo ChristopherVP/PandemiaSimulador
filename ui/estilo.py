@@ -27,6 +27,10 @@ TEMA_CLARO = {
     'sobre_color': '#FFFFFF',
 }
 
+# Para pantalla el tema claro usa fondos grises, para distinguir los paneles (el PDF sigue blanco puro).
+TEMA_CLARO_PANTALLA = {**TEMA_CLARO, 'bg': '#F6F8FA', 'fondo_f': '#EAEEF2', 'fila_b': '#EAEEF2'}
+TEMAS_PANTALLA = {'oscuro': TEMA_OSCURO, 'claro': TEMA_CLARO_PANTALLA}
+
 C = dict(TEMA_OSCURO)
 
 FUENTES_SERIF = ['Times New Roman', 'Times', 'Liberation Serif', 'Nimbus Roman',
@@ -52,10 +56,13 @@ def _rc(tema, serif):
     return base
 
 
-def aplicar_tema_matplotlib():
+def aplicar_tema_matplotlib(nombre='oscuro'):
+    if nombre not in TEMAS_PANTALLA:
+        raise ValueError(f'Tema desconocido: {nombre!r}')
+    tema = TEMAS_PANTALLA[nombre]
     C.clear()
-    C.update(TEMA_OSCURO)
-    matplotlib.rcParams.update(_rc(TEMA_OSCURO, serif=False))
+    C.update(tema)
+    matplotlib.rcParams.update(_rc(tema, serif=False))
 
 
 @contextmanager

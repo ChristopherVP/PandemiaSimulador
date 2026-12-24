@@ -1,5 +1,5 @@
 """Generador de reportes PDF: fondo blanco, tipografia Times New Roman, formato de documento
-profesional (hoja de graficas en horizontal + hojas de resumen y analisis en vertical)."""
+profesional (resumen y teoria en vertical; despues una hoja horizontal por grafica con su analisis)."""
 import datetime
 import re
 from matplotlib.figure import Figure
@@ -307,35 +307,40 @@ def filas_parametros(estado):
     ]
 
 
-def pagina_graficos(modulo, estado, cabecera, numero_seccion=None):
-    """Hoja horizontal: titulo y descripcion arriba, graficas debajo."""
-    mq = Maquetador(A4_H, cabecera, margen=0.6, sup=0.95, inf=0.75)
+def pagina_grafica(modulo, estado, cabecera, item, numero_seccion=None):
+    """Hoja horizontal: una sola gráfica grande y, justo debajo, su observación y conclusión."""
+    mq = Maquetador(A4_H, cabecera, margen=0.6, sup=0.95, inf=0.7)
     nombre = modulo.TITULO if numero_seccion is None else f'{numero_seccion}. {modulo.TITULO}'
-    mq.titulo(nombre, tam=19, despues=0.02)
-    if getattr(modulo, 'SUBTITULO', ''):
-        mq.parrafo([(limpiar(modulo.SUBTITULO), 'normal', 'italic')], tam=10.5, color=GRIS, justificar=False,
-                   despues=0.04)
-    mq.parrafo([('De qué trata. ', 'bold', 'normal'), (limpiar(modulo.DESCRIPCION), 'normal', 'normal')],
-               tam=10, despues=0.03)
+    mq.titulo(f'{nombre} — Gráfica {item["n"]}: {limpiar(item["titulo"])}', tam=15, despues=0.02)
     mq.parrafo([('Parámetros. ', 'bold', 'normal'),
                 (f'β = {estado.beta:.3f}   γ = {estado.gamma:.3f}   R0 = {estado.R0:.3f}   '
                  f'N = {estado.N:,}   I0 = {estado.I0}   Meses = {estado.meses}', 'normal', 'normal')],
-               tam=10, justificar=False, despues=0.02)
+               tam=9.6, justificar=False, despues=0.04)
     arriba = mq.y
-    fig = mq.paginas[-1]
     W, H = A4_H
-    alto_graf = H - arriba - 0.78
-    gs = GridSpec(3, 3, figure=fig, width_ratios=[0.6, W - 1.2, 0.6], height_ratios=[arriba, alto_graf, 0.78],
+    alto_grafica = H - arriba - 2.0          # el resto queda para el análisis y el pie
+    hoja = mq.paginas[-1]
+    gs = GridSpec(3, 3, figure=hoja, width_ratios=[0.6, W - 1.2, 0.6],
+                  height_ratios=[arriba, alto_grafica, H - arriba - alto_grafica],
                   hspace=0, wspace=0, left=0, right=1, top=1, bottom=0)
-    sub = fig.add_subfigure(gs[1, 1])
-    modulo.dibujar_en(sub)
-    return mq.paginas[-1]
+    modulo.dibujar_grafica_en(hoja.add_subfigure(gs[1, 1]), int(item['n']))
+    mq.y = arriba + alto_grafica + 0.10
+    mq.parrafo([('Observación. ', 'bold', 'normal'), (limpiar(item['texto']), 'normal', 'normal')],
+               tam=10.2, despues=0.06)
+    mq.parrafo([('Conclusión. ', 'bold', 'italic'), (limpiar(item['conclusion']), 'normal', 'italic')],
+               tam=10.2, despues=0.0)
+    return mq.paginas
 
 
 def paginas_resumen(modulo, estado, cabecera, numero_seccion=None, con_fuente=True):
     mq = Maquetador(A4_V, cabecera)
     nombre = modulo.TITULO if numero_seccion is None else f'{numero_seccion}. {modulo.TITULO}'
-    mq.titulo(f'Resumen y análisis — {nombre}', tam=15, despues=0.02)
+    mq.titulo(nombre, tam=18, despues=0.02)
+    if getattr(modulo, 'SUBTITULO', ''):
+        mq.parrafo([(limpiar(modulo.SUBTITULO), 'normal', 'italic')], tam=10.5, color=GRIS,
+                   justificar=False, despues=0.04)
+    mq.parrafo([('De qué trata. ', 'bold', 'normal'), (limpiar(modulo.DESCRIPCION), 'normal', 'normal')],
+               tam=10, despues=0.06)
 
     mq.seccion('1. Parámetros de la simulación')
     mq.tabla(['Símbolo', 'Descripción', 'Valor'], filas_parametros(estado), anchos=[0.14, 0.46, 0.40],
@@ -362,14 +367,6 @@ def paginas_resumen(modulo, estado, cabecera, numero_seccion=None, con_fuente=Tr
             mq.subtitulo(enc, tam=10.5)
         mq.parrafo(texto, tam=10.2, despues=0.10)
 
-    mq.seccion('4. Análisis de cada gráfica')
-    for it in modulo.analisis():
-        mq.subtitulo(f'Gráfica {it["n"]} — {limpiar(it["titulo"])}', tam=10.8)
-        mq.parrafo([('Observación. ', 'bold', 'normal'), (limpiar(it['texto']), 'normal', 'normal')],
-                   tam=10.2, despues=0.04)
-        mq.parrafo([('Conclusión. ', 'bold', 'italic'), (limpiar(it['conclusion']), 'normal', 'italic')],
-                   tam=10.2, despues=0.12)
-
     if con_fuente:
         mq.seccion('Fuente de los datos de Quito')
         mq.parrafo(f'Secretaría de Salud del Municipio del Distrito Metropolitano de Quito, '
@@ -395,7 +392,7 @@ def figura_portada(estado, indice):
              alin=['c', 'l', 'c'])
 
     mq.seccion('Contenido del reporte')
-    mq.tabla(['Sección', 'Página'], [[n, str(p)] for n, p in indice], anchos=[0.85, 0.15], alin=['l', 'c'])
+    mq.tabla(['Sección', 'Páginas'], [[n, str(p)] for n, p in indice], anchos=[0.82, 0.18], alin=['l', 'c'])
 
     mq.seccion('Fuente de los datos de Quito')
     mq.parrafo(f'Secretaría de Salud del Municipio del Distrito Metropolitano de Quito, '
@@ -404,14 +401,15 @@ def figura_portada(estado, indice):
 
 
 def _secciones_individuales(modulo, estado, numero=None):
-    cabecera = f'{NOMBRE_APP}'
-    gr = pagina_graficos(modulo, estado, cabecera, numero)
-    res = paginas_resumen(modulo, estado, cabecera, numero, con_fuente=(numero is None))
-    return [gr] + res
+    """Primero el resumen y la teoría; después cada gráfica seguida de su análisis."""
+    paginas = paginas_resumen(modulo, estado, NOMBRE_APP, numero, con_fuente=(numero is None))
+    for item in modulo.analisis():
+        paginas = paginas + pagina_grafica(modulo, estado, NOMBRE_APP, item, numero)
+    return paginas
 
 
 def guardar_modulo(ruta, modulo, estado):
-    """PDF individual: hoja de graficas (con titulo y descripcion) + hojas de resumen y analisis."""
+    """PDF individual: resumen y teoria + una hoja por grafica con su analisis."""
     with tema_claro():
         paginas = _secciones_individuales(modulo, estado)
         total = len(paginas)
@@ -431,7 +429,7 @@ def guardar_completo(ruta, modulos, estado):
         pagina = 1 + len(portada)
         indice = []
         for nombre, pags in bloques:
-            indice.append((nombre, pagina))
+            indice.append((nombre, f'{pagina} – {pagina + len(pags) - 1}'))
             pagina += len(pags)
         portada = figura_portada(estado, indice)
         paginas = list(portada)

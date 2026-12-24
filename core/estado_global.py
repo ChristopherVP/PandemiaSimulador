@@ -25,6 +25,12 @@ class EstadoGlobal:
         self.meses = MESES
         self._listeners = []
 
+    def copiar(self):
+        """Nuevo estado con los mismos parámetros y sin suscriptores."""
+        nuevo = EstadoGlobal()
+        nuevo.beta, nuevo.gamma, nuevo.N, nuevo.I0 = self.beta, self.gamma, self.N, self.I0
+        return nuevo
+
     def restablecer(self):
         self.beta = BETA_QUITO
         self.gamma = GAMMA_QUITO

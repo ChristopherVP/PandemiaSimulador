@@ -1,8 +1,10 @@
 import tkinter as tk
+from tkinter import ttk
 from ui.estilo import C
 
 
-def crear_slider(parent, etiqueta, minimo, maximo, valor_inicial, resolucion, comando, color=C['acento'], descripcion=None):
+def crear_slider(parent, etiqueta, minimo, maximo, valor_inicial, resolucion, comando, color=None, descripcion=None):
+    color = color or C['acento']
     frame = tk.Frame(parent, bg=C['panel'])
     frame.pack(side=tk.LEFT, padx=12, pady=4)
     tk.Label(frame, text=etiqueta, bg=C['panel'], fg=C['txt2'], font=('Consolas', 8, 'bold')).pack(anchor='w')
@@ -55,3 +57,18 @@ def crear_panel_teoria(parent, titulo, formulas, explicacion, wraplength=1250):
     btn_toggle.pack(side=tk.RIGHT, padx=12)
 
     return contenedor
+
+
+def crear_area_scrollable(contenedor):
+    """Devuelve un Frame con barra de desplazamiento vertical."""
+    lienzo = tk.Canvas(contenedor, bg=C['bg'], highlightthickness=0)
+    barra = ttk.Scrollbar(contenedor, orient='vertical', command=lienzo.yview,
+                          style='Pandemia.Vertical.TScrollbar')
+    interior = tk.Frame(lienzo, bg=C['bg'])
+    interior.bind('<Configure>', lambda e: lienzo.configure(scrollregion=lienzo.bbox('all')))
+    ventana_id = lienzo.create_window((0, 0), window=interior, anchor='nw')
+    lienzo.bind('<Configure>', lambda e: lienzo.itemconfig(ventana_id, width=e.width))
+    lienzo.configure(yscrollcommand=barra.set)
+    lienzo.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+    barra.pack(side=tk.RIGHT, fill=tk.Y)
+    return interior

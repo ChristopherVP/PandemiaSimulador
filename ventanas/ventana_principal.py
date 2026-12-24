@@ -1,11 +1,12 @@
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-import webbrowser
-from ui.estilo import C
-from ui.componentes import crear_slider
+from ui.estilo import C, TEMA_OSCURO
+from ui.componentes import crear_slider, crear_area_scrollable
 from ui import reporte
-from core.estado_global import EstadoGlobal, MESES, N_MIN, N_MAX, FUENTE_PDF_NOMBRE, FUENTE_PDF_URL
+from core.estado_global import EstadoGlobal, N_MIN, N_MAX
+from core.preferencias import guardar_tema
 from ventanas.registro import TEMAS
+from ventanas.guia import GuiaUso
 from ventanas.vista_previa import VistaPrevia
 from ventanas.ventana_historial import VentanaHistorial
 from core.base_datos import BaseDatos
@@ -26,16 +27,22 @@ CLASES_TEMA = {
     'nr': VentanaNewtonRaphson,
 }
 
-COLORES_TEMA = {'sir': C['I'], 'error': C['nr_f'], 'spline': C['spline'],
-                'derivacion': C['deriv'], 'simpson': C['simps'], 'nr': C['nr_b']}
+CLAVES_COLOR = {'sir': 'I', 'error': 'I_eu', 'spline': 'spline',
+                'derivacion': 'deriv', 'simpson': 'simps', 'nr': 'S'}
+
+
+def colores_tema():
+    """Se calcula al pedirlo porque los colores cambian con el tema claro u oscuro."""
+    return {clave: C[nombre] for clave, nombre in CLAVES_COLOR.items()}
 
 DESCRIPCIONES_TEMA = {clave: cls.DESCRIPCION for clave, cls in CLASES_TEMA.items()}
 
 
 class VentanaPrincipal(tk.Tk):
-    def __init__(self):
+    def __init__(self, estado=None, simulacion_previa=False):
         super().__init__()
-        self.estado = EstadoGlobal()
+        self.estado = estado or EstadoGlobal()
+        self.tema_nuevo = None
         self.base_datos = BaseDatos()
         self.ventana_historial = None
         self.panel_actual = None
@@ -60,12 +67,16 @@ class VentanaPrincipal(tk.Tk):
         self.notebook.add(self.tab_guia, text='  📘  Guía de Uso  ')
         self.notebook.add(self.tab_simulacion, text='  🎛  Panel de Simulación  ')
 
-        self._construir_guia(self.tab_guia)
+        GuiaUso(self.tab_guia, DESCRIPCIONES_TEMA, colores_tema(),
+                on_ir_a_simulacion=lambda: self.notebook.select(self.tab_simulacion))
         self._construir_simulacion(self.tab_simulacion)
 
         self.actualizar_todo()
         self.notebook.bind('<<NotebookTabChanged>>', lambda e: self.after(80, self.vista_previa.refrescar))
         self.after(250, self.vista_previa.actualizar)
+        if simulacion_previa:
+            self.aplicar_simulacion()
+            self.notebook.select(self.tab_simulacion)
 
     def _configurar_estilo_ttk(self):
         estilo = ttk.Style(self)
@@ -75,133 +86,35 @@ class VentanaPrincipal(tk.Tk):
                           font=('Consolas', 10, 'bold'), padding=(16, 10), borderwidth=0)
         estilo.map('Pandemia.TNotebook.Tab',
                    background=[('selected', C['acento'])],
-                   foreground=[('selected', '#0D1117')])
+                   foreground=[('selected', C['sobre_color'])])
         estilo.configure('Pandemia.Vertical.TScrollbar', background=C['panel'], troughcolor=C['bg'],
                           bordercolor=C['bg'], arrowcolor=C['txt2'])
 
     def _construir_cabecera(self):
+        texto = '☀️  Tema claro' if self._tema_es_oscuro() else '🌙  Tema oscuro'
+        tk.Button(self, text=texto, bg=C['fondo_f'], fg=C['txt'], font=('Consolas', 9, 'bold'),
+                  relief=tk.FLAT, bd=0, padx=12, pady=6, cursor='hand2',
+                  command=self.cambiar_tema).pack(anchor='e', padx=16, pady=(8, 0))
         tk.Label(self, text='🦠 PANDEMIA SIMULADOR — COVID-19 EN EL DISTRITO METROPOLITANO DE QUITO',
-                 bg=C['bg'], fg=C['txt'], font=('Consolas', 16, 'bold')).pack(pady=(16, 2))
+                 bg=C['bg'], fg=C['txt'], font=('Consolas', 16, 'bold')).pack(pady=(0, 2))
         tk.Label(self, text='Modelo SIR + Métodos Numéricos, calibrado con datos reales del DMQ (análisis mensual)',
                  bg=C['bg'], fg=C['txt2'], font=('Consolas', 10)).pack(pady=(0, 6))
 
-    def _crear_area_scrollable(self, contenedor):
-        lienzo = tk.Canvas(contenedor, bg=C['bg'], highlightthickness=0)
-        scrollbar = ttk.Scrollbar(contenedor, orient='vertical', command=lienzo.yview,
-                                  style='Pandemia.Vertical.TScrollbar')
-        interior = tk.Frame(lienzo, bg=C['bg'])
+    def cambiar_tema(self):
+        nuevo = 'claro' if self._tema_es_oscuro() else 'oscuro'
+        try:
+            guardar_tema(nuevo)
+        except OSError as error:
+            messagebox.showwarning('Tema', f'El tema cambiará, pero no se pudo recordar:\n{error}')
+        self.tema_nuevo = nuevo
+        self.destroy()
 
-        interior.bind('<Configure>', lambda e: lienzo.configure(scrollregion=lienzo.bbox('all')))
-        ventana_id = lienzo.create_window((0, 0), window=interior, anchor='nw')
-        lienzo.bind('<Configure>', lambda e: lienzo.itemconfig(ventana_id, width=e.width))
-        lienzo.configure(yscrollcommand=scrollbar.set)
-
-        lienzo.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        return interior
-
-    def _construir_guia(self, contenedor):
-        interior = self._crear_area_scrollable(contenedor)
-
-        def seccion(texto, color=C['acento']):
-            tk.Label(interior, text=texto, bg=C['bg'], fg=color, font=('Consolas', 12, 'bold'),
-                     anchor='w').pack(fill=tk.X, padx=26, pady=(20, 8))
-
-        def parrafo(texto):
-            tk.Label(interior, text=texto, bg=C['bg'], fg=C['txt'], font=('Consolas', 10),
-                     wraplength=900, justify=tk.LEFT, anchor='w').pack(fill=tk.X, padx=26, pady=2)
-
-        def enlace(texto, url):
-            lbl = tk.Label(interior, text=texto, bg=C['bg'], fg=C['acento'], font=('Consolas', 10, 'underline'),
-                          wraplength=900, justify=tk.LEFT, anchor='w', cursor='hand2')
-            lbl.pack(fill=tk.X, padx=26, pady=(2, 8))
-            lbl.bind('<Button-1>', lambda e: webbrowser.open(url))
-
-        def formula_destacada(texto):
-            marco = tk.Frame(interior, bg=C['panel'])
-            marco.pack(fill=tk.X, padx=26, pady=4)
-            tk.Label(marco, text=texto, bg=C['panel'], fg=C['nodo'], font=('Consolas', 10, 'bold'),
-                     anchor='w', justify=tk.LEFT).pack(fill=tk.X, padx=12, pady=6)
-
-        def tarjeta_metodo(clave, titulo, descripcion, color):
-            marco = tk.Frame(interior, bg=C['panel'], highlightbackground=color, highlightthickness=1)
-            marco.pack(fill=tk.X, padx=26, pady=5)
-            tk.Label(marco, text=titulo, bg=C['panel'], fg=color, font=('Consolas', 10, 'bold'),
-                     anchor='w').pack(fill=tk.X, padx=14, pady=(10, 2))
-            tk.Label(marco, text=descripcion, bg=C['panel'], fg=C['txt2'], font=('Consolas', 9),
-                     wraplength=880, justify=tk.LEFT, anchor='w').pack(fill=tk.X, padx=14, pady=(0, 10))
-
-        seccion('¿Qué es este software?')
-        parrafo('Es un simulador educativo de la pandemia de COVID-19, calibrado con datos reales del '
-                'Distrito Metropolitano de Quito (DMQ), pensado para la materia de Métodos Numéricos. '
-                'Combina un modelo matemático de propagación de enfermedades (el Modelo SIR) con seis '
-                'métodos numéricos distintos, para que cada uno se pueda ver funcionar sobre los mismos '
-                'datos generados por la simulación: no son ejercicios sueltos, todos parten de la misma '
-                'epidemia de COVID-19 simulada. Todo el análisis se presenta en meses.')
-
-        seccion('¿Qué es el Modelo SIR?')
-        parrafo('SIR significa Susceptibles, Infectados y Recuperados: son los tres grupos en los que se '
-                'divide una población durante una epidemia como la del COVID-19. Con el paso de los meses, '
-                'personas Susceptibles se contagian del virus y pasan a Infectados, y los Infectados '
-                'eventualmente se recuperan (o generan inmunidad) y pasan a Recuperados. Ese movimiento '
-                'entre grupos se describe con tres ecuaciones diferenciales:')
-        formula_destacada('dS/dt = -β·S·I/N        dI/dt = β·S·I/N - γ·I        dR/dt = γ·I')
-        parrafo('β (beta) es qué tan fácil se contagia el COVID-19 (la tasa de transmisión o '
-                'contagiosidad), y γ (gamma) qué tan rápido se recupera la gente. La razón R0 = β/γ es el '
-                'número reproductivo básico: dice si la epidemia crece (R0 > 1) o se apaga (R0 < 1), y es '
-                'el mismo tipo de indicador que usaron el MSP y la OMS durante la pandemia para declarar '
-                'niveles de alerta. Internamente cada mes se calcula con pasos más finos para que el '
-                'resultado sea numéricamente estable y preciso, aunque en pantalla solo se muestra un dato '
-                'por mes.')
-
-        seccion('¿Cómo se usa paso a paso?')
-        parrafo('1.  Ve a la pestaña "Panel de Simulación" y ajusta β, γ, I0 y N con los sliders (todavía '
-                'no se recalcula nada, solo estás eligiendo los datos).\n'
-                '2.  Cuando estés listo, pulsa el botón "▶ Aplicar Simulación". Ahí se calcula todo, '
-                'aparecen los botones para elegir qué resultado quieres ver y se habilita el botón "💾 '
-                'Guardar reporte completo en PDF".\n'
-                '3.  Pulsa el resultado que te interese (por ejemplo "Evolución de la Epidemia"); se abre '
-                'justo debajo, dentro de la misma pantalla, con sus 4 gráficas numeradas.\n'
-                '4.  Arriba de las gráficas hay teoría y fórmulas; abajo hay un análisis de cada gráfica '
-                'individual: qué se ve, por qué se ve así y qué significa (con su conclusión).\n'
-                '5.  Dentro de cada ventana hay un botón "💾 Guardar reporte de [ese resultado]" que '
-                'exporta solo esa ventana (gráficas + parámetros + fórmulas + análisis) en un PDF.\n'
-                '6.  Arriba del todo, el botón "💾 Guardar reporte completo en PDF" exporta en un solo '
-                'archivo las 6 ventanas completas (todo menos esta guía).\n'
-                '7.  Para elegir otro resultado, simplemente pulsa otro botón del listado: el anterior se '
-                'cierra solo.\n'
-                '8.  El botón "🔄 Reiniciar" deja todos los parámetros y resultados como al abrir el '
-                'programa por primera vez.')
-
-        seccion('Fuente de los datos de Quito')
-        parrafo('Los parámetros con los que arranca el simulador están calibrados con cifras reales de '
-                'COVID-19 del Distrito Metropolitano de Quito (DMQ), semana epidemiológica 45 (corte al 13 '
-                'de noviembre de 2021): N ≈ 2 584 622 habitantes es la población del DMQ mayor a 5 años '
-                'usada por el informe para calcular la cobertura de vacunación, e I0 = 330 aproxima los '
-                'casos activos sumando los casos nuevos confirmados de las dos últimas semanas del informe '
-                '(SE44=204 + SE45=126), un rango cercano a los 10-14 días que dura una persona siendo '
-                'infecciosa. β y γ se ajustaron para reflejar el escenario de epidemia controlada (R0<1, '
-                'nivel de alerta "Medio") que describe el informe en ese periodo. La simulación proyecta '
-                f'{MESES} meses hacia adelante desde ese punto de partida.')
-        parrafo('La población N se trata como una constante casi fija: el slider solo permite moverla '
-                '±10 000 habitantes alrededor del dato real (entre 2 574 622 y 2 594 622), porque en el '
-                'periodo simulado la población de Quito no cambia de forma relevante para el modelo — ese '
-                'margen solo representa la incertidumbre normal de un censo o proyección poblacional.')
-        parrafo(f'Fuente: Secretaría de Salud del Municipio del Distrito Metropolitano de Quito, '
-                f'"{FUENTE_PDF_NOMBRE}".')
-        enlace(f'📎  {FUENTE_PDF_URL}', FUENTE_PDF_URL)
-
-        seccion('Los 6 resultados disponibles')
-        for clave, texto, _ in TEMAS:
-            tarjeta_metodo(clave, texto, DESCRIPCIONES_TEMA[clave], COLORES_TEMA[clave])
-
-        tk.Button(interior, text='🎛  Ir al Panel de Simulación  →', bg=C['acento'], fg='#0D1117',
-                  font=('Consolas', 11, 'bold'), relief=tk.FLAT, bd=0, padx=18, pady=12,
-                  cursor='hand2', command=lambda: self.notebook.select(self.tab_simulacion)
-                  ).pack(pady=28)
+    @staticmethod
+    def _tema_es_oscuro():
+        return C['bg'] == TEMA_OSCURO['bg']
 
     def _construir_simulacion(self, contenedor):
-        interior = self._crear_area_scrollable(contenedor)
+        interior = crear_area_scrollable(contenedor)
         self._construir_controles_maestros(interior)
         self._construir_botones_accion(interior)
         self._construir_vista_previa(interior)
@@ -238,11 +151,11 @@ class VentanaPrincipal(tk.Tk):
     def _construir_botones_accion(self, contenedor):
         marco = tk.Frame(contenedor, bg=C['bg'])
         marco.pack(fill=tk.X, padx=4, pady=(4, 14))
-        tk.Button(marco, text='▶  2. Aplicar Simulación', bg=C['acento'], fg='#0D1117',
+        tk.Button(marco, text='▶  2. Aplicar Simulación', bg=C['acento'], fg=C['sobre_color'],
                   font=('Consolas', 11, 'bold'), relief=tk.FLAT, bd=0, padx=22, pady=12,
                   cursor='hand2', command=self.aplicar_simulacion).pack(side=tk.LEFT, padx=(0, 10))
-        tk.Button(marco, text='🔄  Reiniciar', bg='#DA3633', fg='white',
-                  activebackground='#F85149', activeforeground='white',
+        tk.Button(marco, text='🔄  Reiniciar', bg=C['mal'], fg='#FFFFFF',
+                  activebackground=C['mal'], activeforeground='#FFFFFF',
                   font=('Consolas', 11, 'bold'), relief=tk.FLAT, bd=0, padx=22, pady=12,
                   cursor='hand2', command=self.reiniciar_todo).pack(side=tk.LEFT, padx=(0, 10))
         self.btn_reporte_completo = tk.Button(
@@ -253,7 +166,7 @@ class VentanaPrincipal(tk.Tk):
         tk.Button(marco, text='📊  Historial y estadísticas', bg=C['fondo_f'], fg=C['txt'],
                   font=('Consolas', 11, 'bold'), relief=tk.FLAT, bd=0, padx=22, pady=12,
                   cursor='hand2', command=self.abrir_historial).pack(side=tk.LEFT, padx=(0, 10))
-        tk.Button(marco, text='📗  Generar Excel', bg=C['R'], fg='#0D1117',
+        tk.Button(marco, text='📗  Generar Excel', bg=C['R'], fg=C['sobre_color'],
                   font=('Consolas', 11, 'bold'), relief=tk.FLAT, bd=0, padx=22, pady=12,
                   cursor='hand2', command=self.generar_excel).pack(side=tk.LEFT)
 
@@ -276,8 +189,8 @@ class VentanaPrincipal(tk.Tk):
             fila, col = divmod(i, 3)
             b = tk.Button(cuadricula, text=f'{texto}\n{titulo.split("—")[0].strip()}',
                           wraplength=300, justify=tk.CENTER,
-                          bg=C['fondo_f'], fg=C['txt'], activebackground=COLORES_TEMA[clave],
-                          activeforeground='#0D1117', font=('Consolas', 9, 'bold'), relief=tk.FLAT, bd=0,
+                          bg=C['fondo_f'], fg=C['txt'], activebackground=colores_tema()[clave],
+                          activeforeground=C['sobre_color'], font=('Consolas', 9, 'bold'), relief=tk.FLAT, bd=0,
                           padx=10, pady=16, cursor='hand2', command=lambda c=clave: self.abrir_tema(c))
             b.grid(row=fila, column=col, padx=8, pady=8, sticky='nsew')
             self.botones_metodo[clave] = b
@@ -330,7 +243,7 @@ class VentanaPrincipal(tk.Tk):
         if not self.simulacion_aplicada:
             self.frame_selector.pack(fill=tk.X, padx=4, pady=6, before=self.frame_resultado)
             self.simulacion_aplicada = True
-        self.btn_reporte_completo.config(state=tk.NORMAL, bg=C['acento'], fg='#0D1117')
+        self.btn_reporte_completo.config(state=tk.NORMAL, bg=C['acento'], fg=C['sobre_color'])
         self.vista_previa.refrescar()
 
     def reiniciar_todo(self):
@@ -360,8 +273,8 @@ class VentanaPrincipal(tk.Tk):
         self.clave_actual = clave
 
         for c, b in self.botones_metodo.items():
-            b.config(bg=(COLORES_TEMA[c] if c == clave else C['fondo_f']),
-                     fg=('#0D1117' if c == clave else C['txt']))
+            b.config(bg=(colores_tema()[c] if c == clave else C['fondo_f']),
+                     fg=(C['sobre_color'] if c == clave else C['txt']))
 
     def _panel_cerrado(self):
         self.panel_actual = None
