@@ -134,7 +134,7 @@ class VentanaNewtonRaphson(PanelTema):
 
         # ---------------------------------------------------------------- 3
         ax = self.ejes['f']; ax.cla()
-        betas_scan = np.linspace(0.01, min(1.5, gamma * 3.5), 60)
+        betas_scan = np.linspace(0.01, max(min(1.5, gamma * 3.5), 1.1 * max(betas_h)), 80)
         fvals = []
         for bv in betas_scan:
             _, Iv, _ = rk4_sir(bv, gamma, N, I0, MESES)
@@ -157,8 +157,8 @@ class VentanaNewtonRaphson(PanelTema):
             paso = abs(h_['beta'] - prev)
             rows.append([f"{h_['iter']}", f"{h_['beta']:.5f}",
                          f"{'+' if h_['fb'] >= 0 else '−'}{num_corto(abs(h_['fb']))}",
-                         num_corto(h_['ea']), f'{paso:.5f}' if i > 0 else '—'])
-        tabla_ax(self.ejes['tab'], rows, ['Iter', 'β_n', 'f(β_n)', '|f(β_n)|', '|Δβ|'],
+                         num_corto(h_['ea']), f'{paso:.5f}' if i > 0 else '—', h_['metodo']])
+        tabla_ax(self.ejes['tab'], rows, ['Iter', 'β_n', 'f(β_n)', '|f(β_n)|', '|Δβ|', 'Paso'],
                  con_numero(4, 'Tabla de iteraciones'))
         self.datos_resumen = [
             ['Pico observado (I_obs)', f'{I_obs:,.0f} personas'],
@@ -171,24 +171,26 @@ class VentanaNewtonRaphson(PanelTema):
             ['Resultado', 'CONVERGIÓ (|f| < 1)' if convergio else 'NO CONVERGIÓ'],
         ]
         self._resumen = {'b0': b0, 'beta_s': beta_s, 'R0_s': R0_s, 'n_iter': len(hist), 'I_obs': I_obs,
-                         'convergio': convergio, 'I0': I0, 'pico_cal': pico_cal}
+                         'convergio': convergio, 'I0': I0, 'pico_cal': pico_cal,
+                         'n_biseccion': sum(h['metodo'] == 'bisección' for h in hist)}
 
     def analisis(self):
         r = self._resumen
         if not r:
             return []
-        ok = r['convergio']
-        if ok:
+        if r['convergio']:
             c1 = 'Así se recalibra el modelo cuando se tiene un dato real de un pico de contagios.'
-            c2 = (f"El método converge rápido ({r['n_iter']} iteraciones) porque parte de una buena estimación inicial "
-                  f"y la función es suave.")
+            c2 = f"Llegó a la tolerancia en {r['n_iter'] - 1} paso(s)."
+            if r['n_biseccion']:
+                c2 += (f" {r['n_biseccion']} fueron de bisección: se usan cuando Newton no puede avanzar "
+                       "(pendiente cero) o saltaría fuera del intervalo que contiene la raíz.")
+            else:
+                c2 += ' Todos fueron pasos de Newton-Raphson.'
         else:
-            motivo = ('el pico observado es menor que I0: como la curva parte de I0, ningún β puede producir un pico '
-                      'menor') if r['I_obs'] < r['I0'] else \
-                     ('la pendiente de f(β) es casi cero en ese punto de partida (mientras R0 < 1 el pico siempre es I0), '
-                      'así que el método no tiene hacia dónde corregir')
-            c1 = f'No se alcanzó el pico observado: {motivo}. Prueba con un β0 mayor o con otro pico observado.'
-            c2 = 'El método se detuvo sin llegar a la tolerancia; la causa está descrita en la gráfica 1.'
+            motivo = ('el pico observado es menor que I0, y la curva ya parte de I0'
+                      if r['I_obs'] < r['I0'] else 'ningún β entre 0.001 y 2 produce un pico así')
+            c1 = f'No se alcanzó el pico observado: {motivo}. Prueba con otro pico observado.'
+            c2 = 'El método no puede converger porque no hay solución para ese dato.'
         return [
             dict(n='1', titulo='Curva original frente a curva calibrada',
                  texto=(f"Partiendo de β0 = {r['b0']:.3f}, Newton-Raphson llegó a β* = {r['beta_s']:.4f} "

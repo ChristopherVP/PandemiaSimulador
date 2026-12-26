@@ -59,25 +59,57 @@ def simpson_compuesta(I, a, b, h=1.0):
     return area * h / 3.0
 
 
-def newton_raphson_beta(I_obs, gamma, N, I0, b0, meses=10, tol=1.0, max_iter=15):
-    def pico(b):
-        _, Iv, _ = rk4_sir(b, gamma, N, I0, meses)
-        return float(np.max(Iv))
+def newton_raphson_beta(I_obs, gamma, N, I0, b0, meses=10, tol=1.0, max_iter=60):
+    """Busca β tal que el pico simulado sea I_obs, con Newton-Raphson protegido por bisección.
 
+    Mientras la epidemia no crece el pico es siempre I0, así que f'(β) = 0 y Newton solo se
+    detendría. En ese caso (o si el salto sale del intervalo que contiene la raíz) se biseca.
+    """
     def f(b):
-        return pico(b) - I_obs
+        _, Iv, _ = rk4_sir(b, gamma, N, I0, meses)
+        return float(np.max(Iv)) - I_obs
 
     def df(b):
         d = 0.001
         return (f(b + d) - f(b - d)) / (2 * d)
 
     b = float(b0)
-    hist = []
-    for it in range(max_iter):
+    fv = f(b)
+    hist = [{'iter': 0, 'beta': b, 'fb': fv, 'ea': abs(fv), 'metodo': 'inicio'}]
+    if abs(fv) < tol:
+        return b, hist
+
+    intervalo = _intervalo_con_raiz(f)
+    if intervalo is None:           # ningún β alcanza ese pico
+        return b, hist
+    bajo, alto = intervalo
+
+    error_anterior = float('inf')
+    for it in range(1, max_iter):
+        if fv < 0 and bajo < b < alto:
+            bajo = b
+        elif fv > 0 and bajo < b < alto:
+            alto = b
+        pendiente = df(b)
+        candidato = b - fv / pendiente if abs(pendiente) > 1e-10 else None
+        # Newton solo si cae dentro del intervalo y el error se está reduciendo a buen ritmo.
+        if candidato is not None and bajo < candidato < alto and abs(fv) <= 0.5 * error_anterior:
+            metodo, siguiente, error_anterior = 'Newton', candidato, abs(fv)
+        else:
+            metodo, siguiente, error_anterior = 'bisección', (bajo + alto) / 2, float('inf')
+        b = float(siguiente)
         fv = f(b)
-        dfv = df(b)
-        hist.append({'iter': it, 'beta': b, 'fb': fv, 'ea': abs(fv)})
-        if abs(fv) < tol or abs(dfv) < 1e-10:
+        hist.append({'iter': it, 'beta': b, 'fb': fv, 'ea': abs(fv), 'metodo': metodo})
+        if abs(fv) < tol:
             break
-        b = np.clip(b - fv / dfv, 0.001, 2.0)
     return b, hist
+
+
+def _intervalo_con_raiz(f, minimo=0.001, maximo=2.0, puntos=80):
+    """(bajo, alto) con f(bajo) < 0 < f(alto), o None si no existe."""
+    if f(minimo) >= 0:
+        return None
+    for alto in np.linspace(minimo, maximo, puntos)[1:]:
+        if f(float(alto)) > 0:
+            return minimo, float(alto)
+    return None
