@@ -3,6 +3,7 @@ import matplotlib.gridspec as gridspec
 from ui.ventana_base import PanelTema
 from ui.estilo import (C, estilo_ax, badge, con_numero, num_corto, tabla_ax, eje_derecho,
                        dar_espacio, leyenda, anotar)
+from ui.curvas import dibujar_sir_dos_escalas
 from core.estado_global import MESES
 from core.metodos_numericos import rk4_sir, euler_sir
 
@@ -64,7 +65,7 @@ class VentanaSIR(PanelTema):
         ax_I = self.fig.add_subplot(gs[1, 1])
         ax_info = self.fig.add_subplot(gs[1, 2])
         ax_I2 = ax_I.twinx()
-        return dict(main=ax_main, S=ax_S, I=ax_I, I2=ax_I2, info=ax_info)
+        return dict(main=ax_main, main2=ax_main.twinx(), S=ax_S, I=ax_I, I2=ax_I2, info=ax_info)
 
     def analisis(self):
         r = self._resumen
@@ -76,7 +77,8 @@ class VentanaSIR(PanelTema):
                  texto=(f"Con β={r['beta']:.2f} y γ={r['gamma']:.2f} el número reproductivo es R0={r['R0']:.2f}. "
                         f"Como R0 {'es mayor a 1' if r['R0'] > 1 else 'es menor o igual a 1'}, la curva de infectados "
                         f"por COVID-19 {'crece hasta un pico y luego baja' if r['R0'] > 1 else 'desciende desde el inicio'}. "
-                        f"El pico ocurre en el mes {r['dp']} con {r['pico']:.0f} infectados."),
+                        f"El pico ocurre en el mes {r['dp']} con {r['pico']:.0f} infectados. "
+                        "Los susceptibles se leen en el eje izquierdo; infectados y recuperados, en el derecho."),
                  conclusion=(f"Con estos parámetros, el brote en Quito "
                              f"{'se propagaría de forma sostenida hasta alcanzar su pico' if not ctrl else 'estaría controlado y se apagaría solo'}.")),
             dict(n='2', titulo='Susceptibles S(t)',
@@ -106,19 +108,12 @@ class VentanaSIR(PanelTema):
         dp = int(np.argmax(I4))
 
         # ---------------------------------------------------------------- 1
-        ax = self.ejes['main']; ax.cla()
-        ax.plot(t, S4, color=C['S'], lw=2.2, label='S  Susceptibles (RK4)')
-        ax.plot(t, I4, color=C['I'], lw=2.4, label='I  Infectados (RK4)')
-        ax.plot(t, R4, color=C['R'], lw=2.2, label='R  Recuperados (RK4)')
-        ax.plot(t, Ie, color=C['I_eu'], lw=1.5, ls='--', label='I  Infectados (Euler)')
-        ax.fill_between(t, I4, Ie, alpha=0.18, color=C['I_eu'], label='Diferencia Euler − RK4')
-        ax.axvline(dp, color=C['I'], lw=1.0, ls=':', alpha=0.7)
-        ax.set_xlim(0, MESES - 1); ax.set_ylim(0, N * 1.0)
-        dar_espacio(ax, 0.24)
-        anotar(ax, dp, pico, f'Pico: {pico:,.0f} infectados (mes {dp})', C['I'], MESES - 1)
-        leyenda(ax, loc='upper center', ncol=5, fontsize=8)
+        ax, ax2 = self.ejes['main'], self.ejes['main2']
+        dibujar_sir_dos_escalas(ax, ax2, t, S4, I4, R4, N, infectados_euler=Ie)
+        anotar(ax2, dp, pico, f'Pico: {pico:,.0f} infectados (mes {dp})', C['I'], MESES - 1)
         estilo_ax(ax, con_numero(1, 'Modelo SIR del COVID-19: Susceptibles, Infectados y Recuperados'),
-                  ylabel='Personas')
+                  ylabel='Susceptibles')
+        eje_derecho(ax2, 'Infectados y recuperados', C['txt'])
         badge(ax, f'R0 = {R0:.2f}   {"EPIDEMIA" if R0 > 1 else "CONTROLADO"}', C['mal'] if R0 > 1 else C['ok'])
 
         # ---------------------------------------------------------------- 2

@@ -6,7 +6,8 @@ from matplotlib.figure import Figure
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from ui.ventana_base import ModuloReporte
 from ui.bloques import ListaGraficas
-from ui.estilo import C, estilo_ax, badge_figura, con_numero, num_corto, tabla_ax, dar_espacio, leyenda, anotar
+from ui.estilo import C, estilo_ax, badge_figura, con_numero, num_corto, tabla_ax, dar_espacio, leyenda, anotar, eje_derecho
+from ui.curvas import dibujar_sir_dos_escalas
 from core.estado_global import MESES
 from core.metodos_numericos import rk4_sir
 
@@ -62,7 +63,8 @@ class VistaPrevia(ModuloReporte):
     def crear_ejes(self):
         gs = gridspec.GridSpec(1, 3, figure=self.fig, width_ratios=[1.3, 1.3, 1.0], top=0.83, bottom=0.17,
                                left=0.075, right=0.97, wspace=0.40)
-        return dict(sir=self.fig.add_subplot(gs[0, 0]), inf=self.fig.add_subplot(gs[0, 1]),
+        ax_sir = self.fig.add_subplot(gs[0, 0])
+        return dict(sir=ax_sir, sir2=ax_sir.twinx(), inf=self.fig.add_subplot(gs[0, 1]),
                     tabla=self.fig.add_subplot(gs[0, 2]))
 
     def dibujar(self):
@@ -73,14 +75,9 @@ class VistaPrevia(ModuloReporte):
         pico = float(np.max(I4)); dp = int(np.argmax(I4))
         ataque = (N - S4[-1]) / N * 100
 
-        ax = self.ejes['sir']; ax.cla()
-        ax.plot(t, S4, color=C['S'], lw=2.2, label='S  Susceptibles')
-        ax.plot(t, I4, color=C['I'], lw=2.4, label='I  Infectados')
-        ax.plot(t, R4, color=C['R'], lw=2.2, label='R  Recuperados')
-        ax.set_xlim(0, MESES - 1); ax.set_ylim(0, N)
-        dar_espacio(ax, 0.26)
-        leyenda(ax, loc='upper center', ncol=3, fontsize=7.6)
-        estilo_ax(ax, con_numero(1, 'Curvas S, I y R'), ylabel='Personas')
+        dibujar_sir_dos_escalas(self.ejes['sir'], self.ejes['sir2'], t, S4, I4, R4, N)
+        estilo_ax(self.ejes['sir'], con_numero(1, 'Curvas S, I y R (dos escalas)'), ylabel='Susceptibles')
+        eje_derecho(self.ejes['sir2'], 'Infectados y recuperados', C['txt'])
 
         ax = self.ejes['inf']; ax.cla()
         ax.fill_between(t, I4, alpha=0.20, color=C['I'])
@@ -122,7 +119,8 @@ class VistaPrevia(ModuloReporte):
             dict(n='1', titulo='Curvas S, I y R',
                  texto=(f"Con β = {r['beta']:.2f} y γ = {r['gamma']:.2f} el número reproductivo es R0 = {r['R0']:.2f}. "
                         f"La curva de susceptibles baja de {r['N']:,} a {r['S_final']:,.0f} personas y la de "
-                        f"recuperados sube hasta {r['R_final']:,.0f}."),
+                        f"recuperados sube hasta {r['R_final']:,.0f}. "
+                        "Los susceptibles se leen en el eje izquierdo; infectados y recuperados, en el derecho."),
                  conclusion=('R0 es mayor a 1: la epidemia está en EXPANSIÓN y cada infectado contagia en promedio a '
                              f"{r['R0']:.2f} personas." if exp else
                              'R0 es menor a 1: la epidemia está CONTROLADA y se apaga sola, porque cada infectado '
